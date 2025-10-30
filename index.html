@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PearMan</title>
+    <!-- Importación de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Fuente personalizada para el juego */
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden; /* Evita el scroll */
+        }
+
+        /* Estilo para el título y texto del juego */
+        .game-font {
+            font-family: 'Press Start 2P', cursive;
+        }
+
+        /* Animación de pulso para los power-ups */
+        @keyframes pulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.2);
+                opacity: 0.7;
+            }
+        }
+        
+        .power-pellet {
+            animation: pulse 1s infinite;
+        }
+
+        /* El canvas debe ser nítido en pantallas de alta densidad */
+        canvas {
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-crisp-edges;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+    </style>
+</head>
+<body class="bg-indigo-950 text-gray-100 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- Título del Juego -->
+    <h1 class="game-font text-5xl font-bold text-green-400 mb-4 tracking-wider text-center shadow-lg shadow-green-400/50">PEARMAN</h1>
+
+    <!-- Panel de Puntuación y Vidas -->
+    <div class="flex justify-between w-full max-w-lg text-2xl mb-4 game-font">
+        <div>
+            <span class="text-gray-400">Score:</span>
+            <span id="score-el" class="text-white">0</span>
+        </div>
+        <div>
+            <span class="text-gray-400">Vidas:</span>
+            <span id="lives-el" class="text-green-400">❤️❤️❤️</span>
+        </div>
+    </div>
+
+    <!-- Crédito del Creador -->
+    <p class="game-font text-sm text-gray-500 mb-4">Un juego por: Dalas Review El Creador</p>
+
+    <!-- Contenedor del Canvas del Juego -->
+    <div class="relative w-full max-w-lg aspect-square shadow-2xl shadow-green-500/70 rounded-lg">
+        <canvas id="game-canvas" class="bg-black border-4 border-green-400 rounded-lg shadow-lg w-full h-full"></canvas>
+        
+        <!-- Mensaje de inicio (superpuesto) -->
+        <div id="start-message" class="absolute inset-0 flex items-center justify-center text-center p-4">
+            <span class="game-font text-xl text-white bg-black bg-opacity-70 p-4 rounded-lg">Presiona una flecha para empezar</span>
+        </div>
+    </div>
+
+    <!-- Modal de Game Over / Victoria -->
+    <div id="modal-el" class="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center hidden z-50">
+        <div class="bg-indigo-900 border-2 border-green-400 p-8 rounded-lg shadow-2xl text-center w-11/12 max-w-md">
+            <h2 id="modal-title" class="game-font text-4xl font-bold mb-6"></h2>
+            <p id="modal-score" class="text-2xl mb-6"></p>
+            <button id="restart-button" class="game-font bg-lime-500 hover:bg-lime-600 text-gray-900 font-bold py-3 px-6 rounded text-lg transition-transform transform hover:scale-105">
+                Jugar de Nuevo
+            </button>
+        </div>
+    </div>
+
+    <!-- Script del Juego -->
+    <script>
+        // --- Referencias al DOM ---
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score-el');
+        const livesEl = document.getElementById('lives-el');
+        const modalEl = document.getElementById('modal-el');
+        const modalTitle = document.getElementById('modal-title');
+        const modalScore = document.getElementById('modal-score');
+        const restartButton = document.getElementById('restart-button');
+        const startMessage = document.getElementById('start-message');
+
+        // --- Constantes del Juego ---
+        const TILE_SIZE = 20; // Tamaño de cada celda del laberinto
+        
+        // 1 = Muro, 0 = Punto, 2 = Power-up, 3 = Vacío, 4 = Casa Fantasma
+        const MAP = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,2,1],
+            [1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],
+            [1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,0,1,1,1,1,1,0,1,0,1,1,0,1],
+            [1,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],
+            [1,1,1,1,0,1,1,1,3,1,3,1,1,1,0,1,1,1,1],
+            [3,3,3,1,0,1,3,3,3,4,3,3,3,1,0,1,3,3,3], // Túnel
+            [1,1,1,1,0,1,3,1,1,4,1,1,3,1,0,1,1,1,1],
+            [1,0,0,0,0,0,0,1,4,4,4,1,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,1,1,3,1,3,1,1,1,0,1,1,0,1],
+            [1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,1],
+            [1,1,0,1,0,1,0,1,1,1,1,1,0,1,0,1,0,1,1],
+            [1,2,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,2,1],
+            [1,0,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        const COLS = MAP[0].length;
+        const ROWS = MAP.length;
+
+        // Ajustar tamaño del canvas al mapa
+        canvas.width = COLS * TILE_SIZE;
+        canvas.height = ROWS * TILE_SIZE;
+
+        // --- Estado del Juego ---
+        let score = 0;
+        let lives = 3;
+        let dotCount = 0;
+        let gameRunning = false;
+        let gameInterval = null;
+        let frightenedMode = false;
+        let frightenedTimer = 0;
+        let scoreMultiplier = 1;
+
+        let player;
+        let ghosts;
+        let requestedDirection;
+
+        // --- Clases de Entidades ---
+
+        class Player {
+            constructor(x, y) {
+                this.x = x; // Columna
+                this.y = y; // Fila
+                this.radius = TILE_SIZE / 2.5;
+                this.vel = { x: 0, y: 0 };
+                this.mouthOpen = 0; // Ángulo de la boca
+                this.mouthSpeed = 0.08;
+            }
+
+            draw(ctx) {
+                const angle = 0.3 * Math.abs(Math.sin(this.mouthOpen));
+                this.mouthOpen += this.mouthSpeed;
+                
+                let startAngle = 0;
+                let endAngle = Math.PI * 2;
+
+                if (this.vel.x > 0) { // Derecha
+                    startAngle = angle;
+                    endAngle = Math.PI * 2 - angle;
+                } else if (this.vel.x < 0) { // Izquierda
+                    startAngle = Math.PI + angle;
+                    endAngle = Math.PI - angle;
+                } else if (this.vel.y > 0) { // Abajo
+                    startAngle = Math.PI / 2 + angle;
+                    endAngle = Math.PI / 2 - angle;
+                } else if (this.vel.y < 0) { // Arriba
+                    startAngle = -Math.PI / 2 + angle;
+                    endAngle = -Math.PI / 2 - angle;
+                }
+
+                ctx.save();
+                ctx.translate(this.x * TILE_SIZE + TILE_SIZE / 2, this.y * TILE_SIZE + TILE_SIZE / 2);
+                
+                ctx.fillStyle = '#bef264'; // Verde lima más brillante (PearMan)
+                ctx.beginPath();
+                if (angle > 0.01) { // Solo dibuja boca si se mueve
+                    ctx.arc(0, 0, this.radius, startAngle, endAngle);
+                    ctx.lineTo(0, 0);
+                } else {
+                    ctx.arc(0, 0, this.radius, 0, Math.PI * 2); // Círculo completo si está quieto
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+
+            update() {
+                // Lógica de movimiento en cuadrícula
+                if (this.x % 1 === 0 && this.y % 1 === 0) {
+                    
+                    // Aplicar dirección solicitada si es válida
+                    if (requestedDirection) {
+                        const nextX = Math.floor(this.x + requestedDirection.x);
+                        const nextY = Math.floor(this.y + requestedDirection.y);
+                        
+                        if (nextX >= 0 && nextX < COLS && nextY >= 0 && nextY < ROWS && MAP[nextY][nextX] !== 1) {
+                            this.vel = requestedDirection;
+                        }
+                    }
+
+                    // Comprobar colisión en la dirección actual
+                    const nextX = Math.floor(this.x + this.vel.x);
+                    const nextY = Math.floor(this.y + this.vel.y);
+
+                    if (nextX < 0 || nextX >= COLS || MAP[nextY][nextX] === 1) {
+                        this.vel = { x: 0, y: 0 };
+                    }
+                }
+
+                // Mover
+                this.x += this.vel.x * 0.1; // Velocidad (0.1 tiles por frame)
+                this.y += this.vel.y * 0.1;
+
+                // Redondear para mantener en la cuadrícula
+                this.x = Math.round(this.x * 100) / 100;
+                this.y = Math.round(this.y * 100) / 100;
+
+                // Lógica del túnel
+                if (this.x < 0) this.x = COLS - 1;
+                if (this.x >= COLS) this.x = 0;
+
+                // Comer
+                this.eat();
+            }
+
+            eat() {
+                const gridX = Math.round(this.x);
+                const gridY = Math.round(this.y);
+                
+                if (gridX < 0 || gridX >= COLS || gridY < 0 || gridY >= ROWS) return;
+
+                const tile = MAP[gridY][gridX];
+                if (tile === 0) { // Punto
+                    MAP[gridY][gridX] = 3; // Vacío
+                    score += 10;
+                    dotCount--;
+                } else if (tile === 2) { // Power-up
+                    MAP[gridY][gridX] = 3;
+                    score += 50;
+                    activateFrightenedMode();
+                }
+            }
+        }
+
+        class Ghost {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.radius = TILE_SIZE / 2.5;
+                this.vel = { x: 0, y: 0 };
+                this.color = color;
+                this.state = 'chase'; // 'chase', 'frightened', 'eaten'
+                this.speed = 0.08;
+                this.spawn = { x, y };
+            }
+
+            draw(ctx) {
+                const centerX = this.x * TILE_SIZE + TILE_SIZE / 2;
+                const centerY = this.y * TILE_SIZE + TILE_SIZE / 2;
+
+                let bodyColor = this.color;
+                if (this.state === 'frightened') {
+                    bodyColor = frightenedTimer < 100 && (frightenedTimer % 20 < 10) ? '#ffffff' : '#0000ff'; // Azul o blanco parpadeante
+                }
+
+                if (this.state !== 'eaten') {
+                    // Cuerpo
+                    ctx.fillStyle = bodyColor;
+                    ctx.beginPath();
+                    ctx.arc(centerX, centerY, this.radius, Math.PI, 0);
+                    ctx.lineTo(centerX + this.radius, centerY + this.radius);
+                    // Patas onduladas
+                    ctx.quadraticCurveTo(centerX + this.radius * 0.5, centerY + this.radius * 0.5, centerX, centerY + this.radius);
+                    ctx.quadraticCurveTo(centerX - this.radius * 0.5, centerY + this.radius * 0.5, centerX - this.radius, centerY + this.radius);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                // Ojos
+                ctx.fillStyle = 'white';
+                const eyeOffsetX = this.radius * 0.3;
+                const eyeOffsetY = -this.radius * 0.2;
+                ctx.beginPath();
+                ctx.arc(centerX - eyeOffsetX, centerY + eyeOffsetY, this.radius * 0.2, 0, Math.PI * 2);
+                ctx.arc(centerX + eyeOffsetX, centerY + eyeOffsetY, this.radius * 0.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Pupilas
+                ctx.fillStyle = 'black';
+                let pupilOffsetX = 0;
+                let pupilOffsetY = 0;
+                if (this.state !== 'frightened' && this.state !== 'eaten') {
+                    const dx = player.x - this.x;
+                    const dy = player.y - this.y;
+                    const dist = Math.hypot(dx, dy);
+                    pupilOffsetX = (dx / dist) * this.radius * 0.05;
+                    pupilOffsetY = (dy / dist) * this.radius * 0.05;
+                }
+
+                ctx.beginPath();
+                ctx.arc(centerX - eyeOffsetX + pupilOffsetX, centerY + eyeOffsetY + pupilOffsetY, this.radius * 0.1, 0, Math.PI * 2);
+                ctx.arc(centerX + eyeOffsetX + pupilOffsetX, centerY + eyeOffsetY + pupilOffsetY, this.radius * 0.1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            update() {
+                // Lógica de movimiento en cuadrícula
+                if (this.x % 1 === 0 && this.y % 1 === 0) {
+                    
+                    if (this.state === 'eaten') {
+                        // Ir a casa
+                        this.vel = this.getPathDirection(this.spawn.x, this.spawn.y);
+                        if (this.x === this.spawn.x && this.y === this.spawn.y) {
+                            this.state = 'chase';
+                            this.speed = 0.08;
+                        }
+                    } else {
+                        // Obtener direcciones válidas
+                        const possibleDirections = [];
+                        const currentVel = this.vel;
+                        
+                        // No dar la vuelta (a menos que no haya opción)
+                        if (currentVel.x === 0 && currentVel.y === 0) { // Inicio
+                            // FIX: Añadido chequeo de límites (this.y > 0)
+                            if (this.y > 0 && MAP[this.y - 1][this.x] !== 1) possibleDirections.push({ x: 0, y: -1 });
+                        }
+                        
+                        // Arriba (FIX: Añadido chequeo de límites)
+                        if (this.y > 0 && MAP[this.y - 1][this.x] !== 1 && currentVel.y !== 1) {
+                            possibleDirections.push({ x: 0, y: -1 });
+                        }
+                        // Abajo (FIX: Añadido chequeo de límites)
+                        if (this.y < ROWS - 1 && MAP[this.y + 1][this.x] !== 1 && MAP[this.y + 1][this.x] !== 4 && currentVel.y !== -1) {
+                            possibleDirections.push({ x: 0, y: 1 });
+                        }
+                        // Izquierda (FIX: Añadido chequeo de límites)
+                        if (this.x > 0 && MAP[this.y][this.x - 1] !== 1 && currentVel.x !== 1) {
+                            possibleDirections.push({ x: -1, y: 0 });
+                        }
+                        // Derecha (FIX: Añadido chequeo de límites)
+                        if (this.x < COLS - 1 && MAP[this.y][this.x + 1] !== 1 && currentVel.x !== -1) {
+                            possibleDirections.push({ x: 1, y: 0 });
+                        }
+
+                        if (possibleDirections.length > 0) {
+                            if (this.state === 'frightened') {
+                                // Elegir dirección aleatoria
+                                this.vel = possibleDirections[Math.floor(Math.random() * possibleDirections.length)];
+                            } else {
+                                // 'chase' - Elegir la mejor dirección hacia PearMan
+                                this.vel = this.getPathDirection(player.x, player.y, possibleDirections);
+                            }
+                        } else {
+                            // Atrapado, dar la vuelta
+                            this.vel = { x: -currentVel.x, y: -currentVel.y };
+                        }
+                    }
+                }
+                
+                // Mover
+                this.x += this.vel.x * this.speed;
+                this.y += this.vel.y * this.speed;
+                
+                // Redondear
+                this.x = Math.round(this.x * 100) / 100;
+                this.y = Math.round(this.y * 100) / 100;
+                
+                // Túnel
+                if (this.x < 0) this.x = COLS - 1;
+                if (this.x >= COLS) this.x = 0;
+            }
+            
+            // IA simple: elige la dirección que reduce la distancia al objetivo
+            getPathDirection(targetX, targetY, directions) {
+                if (!directions || directions.length === 0) {
+                     // Caso 'eaten' sin opciones (raro) - FIX: AÑADIDOS LÍMITES
+                    if (this.y > targetY && this.y > 0 && MAP[this.y - 1][this.x] !== 1) return { x: 0, y: -1 };
+                    if (this.y < targetY && this.y < ROWS - 1 && MAP[this.y + 1][this.x] !== 1) return { x: 0, y: 1 };
+                    if (this.x > targetX && this.x > 0 && MAP[this.y][this.x - 1] !== 1) return { x: -1, y: 0 };
+                    if (this.x < targetX && this.x < COLS - 1 && MAP[this.y][this.x + 1] !== 1) return { x: 1, y: 0 };
+                    
+                    // Fallback si está atascado (p.ej. borde)
+                    if (this.y > 0 && MAP[this.y - 1][this.x] !== 1) return { x: 0, y: -1 };
+                    if (this.y < ROWS - 1 && MAP[this.y + 1][this.x] !== 1) return { x: 0, y: 1 };
+                    if (this.x > 0 && MAP[this.y][this.x - 1] !== 1) return { x: -1, y: 0 };
+                    if (this.x < COLS - 1 && MAP[this.y][this.x + 1] !== 1) return { x: 1, y: 0 };
+                    
+                    return {x: 0, y: -1}; // Por defecto (si está totalmente encerrado)
+                }
+
+                let bestDir = directions[0];
+                let minDis = Infinity;
+                
+                for (const dir of directions) {
+                    const newX = this.x + dir.x;
+                    const newY = this.y + dir.y;
+                    const dist = Math.hypot(newX - targetX, newY - targetY);
+                    
+                    if (dist < minDis) {
+                        minDis = dist;
+                        bestDir = dir;
+                    }
+                }
+                return bestDir;
+            }
+        }
+
+        // --- Funciones de Dibujo ---
+
+        function drawWall(x, y) {
+            ctx.fillStyle = '#4ade80'; // Verde Neón (Tailwind Green-400)
+            ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        }
+
+        function drawDot(x, y) {
+            ctx.fillStyle = '#fef08a'; // Amarillo claro (Tailwind Yellow-200)
+            ctx.beginPath();
+            ctx.arc(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2, TILE_SIZE / 6, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawPowerPellet(x, y) {
+            ctx.fillStyle = '#fef08a'; // Amarillo claro (Tailwind Yellow-200)
+            ctx.beginPath();
+            // Usamos la clase CSS 'power-pellet' para la animación, pero dibujamos el círculo
+            const scale = 1 + Math.sin(Date.now() / 200) * 0.2; // Simulación de pulso
+            ctx.arc(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2, (TILE_SIZE / 3) * scale, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawMap() {
+            for (let y = 0; y < ROWS; y++) {
+                for (let x = 0; x < COLS; x++) {
+                    const tile = MAP[y][x];
+                    if (tile === 1) {
+                        drawWall(x, y);
+                    } else if (tile === 0) {
+                        drawDot(x, y);
+                    } else if (tile === 2) {
+                        drawPowerPellet(x, y);
+                    }
+                }
+            }
+        }
+
+        function clearCanvas() {
+            ctx.fillStyle = 'black';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // --- Lógica Principal del Juego ---
+
+        function init() {
+            // Resetear mapa (copia profunda)
+            // Esto es crucial para reiniciar los puntos comidos
+            MAP.splice(0, MAP.length, ...[
+                [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+                [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,2,1],
+                [1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],
+                [1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],
+                [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+                [1,0,1,1,0,1,0,1,1,1,1,1,0,1,0,1,1,0,1],
+                [1,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],
+                [1,1,1,1,0,1,1,1,3,1,3,1,1,1,0,1,1,1,1],
+                [3,3,3,1,0,1,3,3,3,4,3,3,3,1,0,1,3,3,3],
+                [1,1,1,1,0,1,3,1,1,4,1,1,3,1,0,1,1,1,1],
+                [1,0,0,0,0,0,0,1,4,4,4,1,0,0,0,0,0,0,1],
+                [1,0,1,1,0,1,1,1,3,1,3,1,1,1,0,1,1,0,1],
+                [1,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,1],
+                [1,1,0,1,0,1,0,1,1,1,1,1,0,1,0,1,0,1,1],
+                [1,2,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,2,1],
+                [1,0,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,0,1],
+                [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+                [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+            ]);
+
+            score = 0;
+            lives = 3;
+            dotCount = 0;
+            frightenedMode = false;
+            frightenedTimer = 0;
+            scoreMultiplier = 1;
+            gameRunning = false;
+            requestedDirection = null;
+
+            // Contar puntos
+            MAP.forEach(row => row.forEach(tile => {
+                if (tile === 0) dotCount++;
+            }));
+            
+            // Posiciones iniciales
+            player = new Player(1, 1);
+            ghosts = [
+                new Ghost(9, 8, '#ef4444'), // Rojo
+                new Ghost(8, 10, '#f472b6'), // Rosa
+                new Ghost(9, 10, '#22d3ee'), // Cian
+                new Ghost(10, 10, '#f97316') // Naranja
+            ];
+
+            updateUI();
+            modalEl.classList.add('hidden');
+            startMessage.classList.add('hidden'); // Ocultar mensaje de inicio
+
+            // Detener bucle anterior si existe
+            if (gameInterval) clearInterval(gameInterval);
+            
+            startGame(); // Iniciar el juego automáticamente
+        }
+
+        function startGame() {
+            // if (gameRunning) return; // Quitado para permitir reinicio desde init
+            gameRunning = true;
+            startMessage.classList.add('hidden');
+            gameInterval = setInterval(gameLoop, 1000 / 60); // 60 FPS
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+        }
+
+        function update() {
+            if (!gameRunning) return;
+
+            // Actualizar jugador
+            player.update();
+
+            // Actualizar fantasmas
+            ghosts.forEach(ghost => ghost.update());
+            
+            // Manejar modo "frightened"
+            if (frightenedMode) {
+                frightenedTimer--;
+                if (frightenedTimer <= 0) {
+                    endFrightenedMode();
+                }
+            }
+            
+            // Comprobar colisiones
+            checkCollisions();
+            
+            // Actualizar UI
+            updateUI();
+            
+            // Comprobar victoria/derrota
+            if (dotCount === 0) {
+                winGame();
+            }
+        }
+
+        function draw() {
+            clearCanvas();
+            drawMap();
+            player.draw(ctx);
+            ghosts.forEach(ghost => ghost.draw(ctx));
+        }
+        
+        function updateUI() {
+            scoreEl.textContent = score;
+            livesEl.textContent = '❤️'.repeat(lives);
+        }
+
+        function checkCollisions() {
+            const playerGridX = Math.round(player.x);
+            const playerGridY = Math.round(player.y);
+
+            for (const ghost of ghosts) {
+                const ghostGridX = Math.round(ghost.x);
+                const ghostGridY = Math.round(ghost.y);
+
+                if (playerGridX === ghostGridX && playerGridY === ghostGridY) {
+                    if (ghost.state === 'frightened') {
+                        // Comer fantasma
+                        score += 200 * scoreMultiplier;
+                        scoreMultiplier *= 2;
+                        ghost.state = 'eaten';
+                        ghost.speed = 0.15; // Más rápido para volver a casa
+                    } else if (ghost.state === 'chase') {
+                        // Morir
+                        playerLosesLife();
+                        break; // Salir del bucle al morir
+                    }
+                }
+            }
+        }
+        
+        function activateFrightenedMode() {
+            frightenedMode = true;
+            frightenedTimer = 400; // Duración (aprox 6.6 seg a 60fps)
+            scoreMultiplier = 1;
+            ghosts.forEach(ghost => {
+                if (ghost.state !== 'eaten') {
+                    ghost.state = 'frightened';
+                    // Invertir dirección
+                    ghost.vel = { x: -ghost.vel.x, y: -ghost.vel.y };
+                }
+            });
+        }
+        
+        function endFrightenedMode() {
+            frightenedMode = false;
+            ghosts.forEach(ghost => {
+                if (ghost.state === 'frightened') {
+                    ghost.state = 'chase';
+                }
+            });
+        }
+        
+        function playerLosesLife() {
+            lives--;
+            gameRunning = false; // Pausar
+            
+            if (lives <= 0) {
+                gameOver();
+            } else {
+                // Resetear posiciones
+                setTimeout(() => {
+                    player.x = 1;
+                    player.y = 1;
+                    player.vel = { x: 0, y: 0 };
+                    ghosts.forEach(g => {
+                        g.x = g.spawn.x;
+                        g.y = g.spawn.y;
+                        g.state = 'chase';
+                    });
+                    requestedDirection = null;
+                    gameRunning = true; // Reanudar
+                }, 1000); // Pausa de 1 seg
+            }
+            updateUI();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            clearInterval(gameInterval);
+            modalTitle.textContent = 'Game Over';
+            modalTitle.classList.remove('text-green-400');
+            modalTitle.classList.add('text-red-500');
+            modalScore.textContent = `Puntuación Final: ${score}`;
+            modalEl.classList.remove('hidden');
+        }
+        
+        function winGame() {
+            gameRunning = false;
+            clearInterval(gameInterval);
+            modalTitle.textContent = '¡Has Ganado!';
+            modalTitle.classList.remove('text-red-500');
+            modalTitle.classList.add('text-green-400');
+            modalScore.textContent = `Puntuación Final: ${score}`;
+            modalEl.classList.remove('hidden');
+        }
+
+        // --- Manejadores de Eventos ---
+        
+        window.addEventListener('keydown', (e) => {
+            // Iniciar juego con la primera pulsación (ELIMINADO - Ahora inicia en init)
+
+            switch (e.key) {
+                case 'ArrowUp':
+                    requestedDirection = { x: 0, y: -1 };
+                    break;
+                case 'ArrowDown':
+                    requestedDirection = { x: 0, y: 1 };
+                    break;
+                case 'ArrowLeft':
+                    requestedDirection = { x: -1, y: 0 };
+                    break;
+                case 'ArrowRight':
+                    requestedDirection = { x: 1, y: 0 };
+                    break;
+            }
+        });
+        
+        restartButton.addEventListener('click', init);
+
+        // --- Iniciar el juego ---
+        init();
+    </script>
+</body>
+</html>
+
+
